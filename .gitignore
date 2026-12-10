@@ -1,0 +1,26 @@
+# Python / Backend
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+local_auction.db
+local_auction.db-shm
+local_auction.db-wal
+
+# Node / Next.js / Frontend
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+
+# Environment & local config
+.env
+.env.local
+.env.*.local
+cloudflared/config.yml
+cloudflared/*.json
+
+# Runtime uploads
+uploads/
+backend/uploads/

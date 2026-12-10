@@ -1,0 +1,10 @@
+# Example Cloudflare Tunnel configuration if using named credentials instead of token
+tunnel: <YOUR_TUNNEL_UUID>
+credentials-file: /etc/cloudflared/<YOUR_TUNNEL_UUID>.json
+
+ingress:
+  - hostname: auction.example.com
+    service: http://proxy:80
+    originRequest:
+      noTLSVerify: false
+  - service: http_status:404

@@ -1,0 +1,10 @@
+[project]
+name = "sdcc-auction-backend"
+version = "1.0.0"
+description = "Real-Time Cricket Player Auction Platform Backend"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+pythonpath = ["."]
