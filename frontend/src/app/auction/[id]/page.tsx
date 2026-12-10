@@ -150,6 +150,17 @@ export default function LiveAuctionRoomPage() {
       return { eligible: false, reason: `Bidding is ${auction.bidding_state}` };
     if (auction.current_highest_team_id === myTeam.id)
       return { eligible: false, reason: "Your team is currently the highest bidder" };
+    const isGoatCategory = current_player.category_name.trim().toUpperCase() === "GOAT";
+    const teamGoatCount = Object.entries(myTeam.category_counts || {}).reduce(
+      (sum, [k, v]) => (k.trim().toUpperCase() === "GOAT" ? sum + v : sum),
+      0
+    );
+    if (isGoatCategory && teamGoatCount >= 1) {
+      return {
+        eligible: false,
+        reason: "Your team already has a GOAT player and is abstained from bidding in the GOAT category",
+      };
+    }
     if (myTeam.available_slots <= 0)
       return { eligible: false, reason: `Squad capacity reached (${myTeam.max_squad_size}/${myTeam.max_squad_size})` };
     const reqBid = next_required_bid ?? current_player.base_price;
@@ -189,12 +200,18 @@ export default function LiveAuctionRoomPage() {
     }
   };
 
-  const runAdminAction = async (fn: () => Promise<AuctionSnapshot>, successMsg?: string) => {
+  const runAdminAction = async (
+    fn: () => Promise<AuctionSnapshot>,
+    successMsg?: string | ((next: AuctionSnapshot) => string)
+  ) => {
     setAdminBusy(true);
     try {
       const next = await fn();
       applySnapshot(next);
-      if (successMsg) showToast("info", successMsg);
+      if (successMsg) {
+        const msgText = typeof successMsg === "function" ? successMsg(next) : successMsg;
+        if (msgText) showToast("info", msgText);
+      }
     } catch (err) {
       showToast("error", err instanceof Error ? err.message : "Action failed");
     } finally {
@@ -440,7 +457,13 @@ export default function LiveAuctionRoomPage() {
                       <button
                         disabled={adminBusy || !!current_player || !auction.current_category_id}
                         onClick={() =>
-                          runAdminAction(() => api.activateNextPlayer(auctionId), "Next player activated")
+                          runAdminAction(
+                            () => api.activateNextPlayer(auctionId),
+                            (next) =>
+                              next.current_player
+                                ? "Next player activated"
+                                : "4th GOAT auto-assigned to the remaining team for 3000 pts"
+                          )
                         }
                         className="inline-flex items-center gap-1 rounded-lg bg-indigo-500 px-3 py-2 text-xs font-bold text-white hover:bg-indigo-400 disabled:opacity-40"
                       >

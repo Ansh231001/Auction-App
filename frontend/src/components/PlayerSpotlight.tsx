@@ -143,7 +143,7 @@ export function PlayerSpotlight({
               {player.base_price} pts
             </div>
             <div className="text-[11px] font-semibold text-slate-400">
-              Increment: +{player.category_name.trim().toUpperCase() === "GOAT" ? 500 : auction.min_increment} pts
+              Increment: +{player.category_name.trim().toUpperCase() === "GOAT" ? 100 : auction.min_increment} pts
             </div>
           </div>
 

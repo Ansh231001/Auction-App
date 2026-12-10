@@ -129,10 +129,71 @@ def compute_reserve_and_max_bid(
     return reserve, max_bid
 
 
+GOAT_AUTO_ASSIGN_PRICE = 3000
+
+
+def _is_goat_category(category_name: Optional[str]) -> bool:
+    return bool(category_name and category_name.strip().upper() == "GOAT")
+
+
+async def _get_goat_category_ids(db: AsyncSession, auction_id: str) -> List[str]:
+    cats = (
+        await db.execute(select(PlayerCategory).where(PlayerCategory.auction_id == auction_id))
+    ).scalars().all()
+    return [c.id for c in cats if _is_goat_category(c.name)]
+
+
+async def _get_teams_with_goat(db: AsyncSession, auction_id: str, goat_cat_ids: List[str]) -> set[str]:
+    if not goat_cat_ids:
+        return set()
+    rows = (
+        await db.execute(
+            select(PlayerAllocation.team_id)
+            .join(Player, Player.id == PlayerAllocation.player_id)
+            .where(
+                PlayerAllocation.auction_id == auction_id,
+                PlayerAllocation.is_active == True,  # noqa: E712
+                Player.category_id.in_(goat_cat_ids),
+            )
+        )
+    ).scalars().all()
+    return set(rows)
+
+
+async def _mark_category_completed_if_done(
+    db: AsyncSession, auction_id: str, category_id: str, round_number: int
+) -> None:
+    remaining_in_cat = (
+        await db.scalar(
+            select(func.count(AuctionPlayer.id)).where(
+                AuctionPlayer.auction_id == auction_id,
+                AuctionPlayer.category_id == category_id,
+                AuctionPlayer.round_number == round_number,
+                AuctionPlayer.status.in_(
+                    [AuctionPlayerStatus.UPCOMING, AuctionPlayerStatus.LIVE, AuctionPlayerStatus.EXPIRED]
+                ),
+            )
+        )
+        or 0
+    )
+    if remaining_in_cat == 0:
+        ac = (
+            await db.execute(
+                select(AuctionCategory).where(
+                    AuctionCategory.auction_id == auction_id,
+                    AuctionCategory.category_id == category_id,
+                    AuctionCategory.round_number == round_number,
+                )
+            )
+        ).scalar_one_or_none()
+        if ac:
+            ac.status = AuctionCategoryStatus.COMPLETED
+
+
 def get_bid_increment_for_category(auction: Auction, category_name: Optional[str]) -> int:
-    """GOAT category increments by 500 pts; all other categories use auction.min_increment (100 pts)."""
-    if category_name and category_name.strip().upper() == "GOAT":
-        return 500
+    """GOAT category increments by 100 pts only; all other categories use auction.min_increment."""
+    if _is_goat_category(category_name):
+        return 100
     return auction.min_increment
 
 
@@ -969,6 +1030,147 @@ async def activate_player(
             if ac.status in (AuctionCategoryStatus.PENDING, AuctionCategoryStatus.PREVIEW):
                 ac.status = AuctionCategoryStatus.ACTIVE
 
+        player = await db.get(Player, ap.player_id)
+        cat = await db.get(PlayerCategory, ap.category_id)
+        if cat and _is_goat_category(cat.name):
+            all_teams = list(
+                (
+                    await db.execute(
+                        _for_update(
+                            select(Team).where(Team.auction_id == auction_id).order_by(Team.created_at.asc()),
+                            db,
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            goat_cat_ids = await _get_goat_category_ids(db, auction_id)
+            teams_with_goat = await _get_teams_with_goat(db, auction_id, goat_cat_ids)
+            teams_without_goat = [t for t in all_teams if t.id not in teams_with_goat]
+            if len(teams_with_goat) >= 1 and len(teams_without_goat) == 1:
+                target_team = teams_without_goat[0]
+                existing_alloc = (
+                    await db.execute(
+                        select(PlayerAllocation).where(
+                            PlayerAllocation.auction_id == auction_id,
+                            PlayerAllocation.player_id == ap.player_id,
+                            PlayerAllocation.is_active == True,  # noqa: E712
+                        )
+                    )
+                ).scalar_one_or_none()
+                purchased_count = (
+                    await db.scalar(
+                        select(func.count(PlayerAllocation.id)).where(
+                            PlayerAllocation.auction_id == auction_id,
+                            PlayerAllocation.team_id == target_team.id,
+                            PlayerAllocation.is_active == True,  # noqa: E712
+                        )
+                    )
+                    or 0
+                )
+                _, max_allowed = compute_reserve_and_max_bid(
+                    target_team.remaining_purse,
+                    purchased_count,
+                    target_team.max_squad_size,
+                    auction.base_price,
+                    auction.min_squad_reserve_enabled,
+                )
+                if (
+                    not existing_alloc
+                    and purchased_count < target_team.max_squad_size
+                    and target_team.remaining_purse >= GOAT_AUTO_ASSIGN_PRICE
+                    and max_allowed >= GOAT_AUTO_ASSIGN_PRICE
+                ):
+                    now = utcnow()
+                    target_team.remaining_purse -= GOAT_AUTO_ASSIGN_PRICE
+                    ap.status = AuctionPlayerStatus.SOLD
+                    ap.activated_at = now
+                    ap.finalized_at = now
+                    ap.sold_price = GOAT_AUTO_ASSIGN_PRICE
+                    ap.winning_team_id = target_team.id
+
+                    db.add(
+                        PlayerAllocation(
+                            auction_id=auction_id,
+                            player_id=ap.player_id,
+                            auction_player_id=ap.id,
+                            team_id=target_team.id,
+                            purchase_price=GOAT_AUTO_ASSIGN_PRICE,
+                            round_number=auction.current_round,
+                            is_active=True,
+                        )
+                    )
+
+                    auction.current_category_id = ap.category_id
+                    auction.current_auction_player_id = None
+                    auction.current_highest_bid = None
+                    auction.current_highest_team_id = None
+                    auction.bidding_state = BiddingState.IDLE
+                    auction.bidding_deadline_at = None
+                    auction.paused_remaining_ms = None
+                    auction.version += 1
+
+                    await db.flush()
+                    await _mark_category_completed_if_done(db, auction_id, ap.category_id, auction.current_round)
+
+                    sold_payload = {
+                        "auction_player_id": ap.id,
+                        "player_id": ap.player_id,
+                        "player_name": player.full_name if player else "",
+                        "team_id": target_team.id,
+                        "team_name": target_team.name,
+                        "team_short_name": target_team.short_name,
+                        "sold_price": GOAT_AUTO_ASSIGN_PRICE,
+                        "remaining_purse": target_team.remaining_purse,
+                        "auto_assigned": True,
+                    }
+                    await _record_event(db, auction, "PLAYER_SOLD", sold_payload, actor.id)
+                    await _record_event(
+                        db,
+                        auction,
+                        "TEAM_PURSE_UPDATED",
+                        {"team_id": target_team.id, "remaining_purse": target_team.remaining_purse},
+                        actor.id,
+                    )
+                    await _record_event(
+                        db,
+                        auction,
+                        "SQUAD_UPDATED",
+                        {"team_id": target_team.id, "player_id": ap.player_id},
+                        actor.id,
+                    )
+                    await _record_audit(
+                        db,
+                        auction_id,
+                        actor.id,
+                        "PLAYER_AUTO_ASSIGNED_GOAT",
+                        "AuctionPlayer",
+                        ap.id,
+                        reason="4th GOAT auto-assigned to the only team without a GOAT for 3000 pts",
+                        after_state=sold_payload,
+                    )
+                    await db.commit()
+
+                    snapshot = await build_auction_snapshot(db, auction_id)
+                    sold_payload["snapshot"] = snapshot.model_dump(mode="json")
+                    await ws_manager.broadcast_event(
+                        auction_id, "PLAYER_SOLD", snapshot.auction.version, sold_payload
+                    )
+                    await ws_manager.broadcast_event(
+                        auction_id,
+                        "TEAM_PURSE_UPDATED",
+                        snapshot.auction.version,
+                        {"team_id": target_team.id, "remaining_purse": target_team.remaining_purse},
+                    )
+                    await ws_manager.broadcast_event(
+                        auction_id,
+                        "SQUAD_UPDATED",
+                        snapshot.auction.version,
+                        {"team_id": target_team.id, "player_id": ap.player_id},
+                    )
+                    return snapshot
+
         ap.status = AuctionPlayerStatus.LIVE
         ap.activated_at = utcnow()
         auction.current_category_id = ap.category_id
@@ -980,7 +1182,6 @@ async def activate_player(
         auction.paused_remaining_ms = None
         auction.version += 1
 
-        player = await db.get(Player, ap.player_id)
         await _record_event(
             db,
             auction,
@@ -1314,36 +1515,47 @@ async def place_bid(
                     rejection_code = "ALREADY_OWNED"
                     rejection_reason = "Team already owns this player"
                 else:
-                    purchased_count = (
-                        await db.scalar(
-                            select(func.count(PlayerAllocation.id)).where(
-                                PlayerAllocation.auction_id == auction_id,
-                                PlayerAllocation.team_id == team.id,
-                                PlayerAllocation.is_active == True,  # noqa: E712
-                            )
-                        )
-                        or 0
-                    )
-                    if purchased_count >= team.max_squad_size:
-                        rejection_code = "SQUAD_FULL"
-                        rejection_reason = f"Team has reached maximum squad size ({team.max_squad_size})"
-                    else:
-                        reserve_req, max_allowed = compute_reserve_and_max_bid(
-                            team.remaining_purse,
-                            purchased_count,
-                            team.max_squad_size,
-                            auction.base_price,
-                            auction.min_squad_reserve_enabled,
-                        )
-                        if required_amount > team.remaining_purse:
-                            rejection_code = "INSUFFICIENT_PURSE"
-                            rejection_reason = f"Insufficient purse ({team.remaining_purse} remaining, need {required_amount})"
-                        elif required_amount > max_allowed:
-                            rejection_code = "MIN_SQUAD_RESERVE"
+                    goat_blocked = False
+                    if player_cat and _is_goat_category(player_cat.name):
+                        goat_cat_ids = await _get_goat_category_ids(db, auction_id)
+                        teams_with_goat = await _get_teams_with_goat(db, auction_id, goat_cat_ids)
+                        if team.id in teams_with_goat:
+                            goat_blocked = True
+                            rejection_code = "GOAT_ALREADY_ACQUIRED"
                             rejection_reason = (
-                                f"Bid violates minimum squad reserve (must retain {reserve_req} for remaining slots; "
-                                f"max allowed bid is {max_allowed})"
+                                "Team already has a GOAT player and is abstained from bidding in the GOAT category"
                             )
+                    if not goat_blocked:
+                        purchased_count = (
+                            await db.scalar(
+                                select(func.count(PlayerAllocation.id)).where(
+                                    PlayerAllocation.auction_id == auction_id,
+                                    PlayerAllocation.team_id == team.id,
+                                    PlayerAllocation.is_active == True,  # noqa: E712
+                                )
+                            )
+                            or 0
+                        )
+                        if purchased_count >= team.max_squad_size:
+                            rejection_code = "SQUAD_FULL"
+                            rejection_reason = f"Team has reached maximum squad size ({team.max_squad_size})"
+                        else:
+                            reserve_req, max_allowed = compute_reserve_and_max_bid(
+                                team.remaining_purse,
+                                purchased_count,
+                                team.max_squad_size,
+                                auction.base_price,
+                                auction.min_squad_reserve_enabled,
+                            )
+                            if required_amount > team.remaining_purse:
+                                rejection_code = "INSUFFICIENT_PURSE"
+                                rejection_reason = f"Insufficient purse ({team.remaining_purse} remaining, need {required_amount})"
+                            elif required_amount > max_allowed:
+                                rejection_code = "MIN_SQUAD_RESERVE"
+                                rejection_reason = (
+                                    f"Bid violates minimum squad reserve (must retain {reserve_req} for remaining slots; "
+                                    f"max allowed bid is {max_allowed})"
+                                )
 
         if rejection_code:
             if ap:
@@ -1588,31 +1800,7 @@ async def finalize_sold(db: AsyncSession, auction_id: str, actor: User) -> Aucti
         auction.version += 1
 
         # Mark category COMPLETED if all players in category & round are finalized
-        remaining_in_cat = (
-            await db.scalar(
-                select(func.count(AuctionPlayer.id)).where(
-                    AuctionPlayer.auction_id == auction_id,
-                    AuctionPlayer.category_id == cat_id,
-                    AuctionPlayer.round_number == auction.current_round,
-                    AuctionPlayer.status.in_(
-                        [AuctionPlayerStatus.UPCOMING, AuctionPlayerStatus.LIVE, AuctionPlayerStatus.EXPIRED]
-                    ),
-                )
-            )
-            or 0
-        )
-        if remaining_in_cat == 0:
-            ac = (
-                await db.execute(
-                    select(AuctionCategory).where(
-                        AuctionCategory.auction_id == auction_id,
-                        AuctionCategory.category_id == cat_id,
-                        AuctionCategory.round_number == auction.current_round,
-                    )
-                )
-            ).scalar_one_or_none()
-            if ac:
-                ac.status = AuctionCategoryStatus.COMPLETED
+        await _mark_category_completed_if_done(db, auction_id, cat_id, auction.current_round)
 
         player = await db.get(Player, ap.player_id)
         sold_payload = {
@@ -1709,31 +1897,7 @@ async def finalize_unsold(
         auction.paused_remaining_ms = None
         auction.version += 1
 
-        remaining_in_cat = (
-            await db.scalar(
-                select(func.count(AuctionPlayer.id)).where(
-                    AuctionPlayer.auction_id == auction_id,
-                    AuctionPlayer.category_id == cat_id,
-                    AuctionPlayer.round_number == auction.current_round,
-                    AuctionPlayer.status.in_(
-                        [AuctionPlayerStatus.UPCOMING, AuctionPlayerStatus.LIVE, AuctionPlayerStatus.EXPIRED]
-                    ),
-                )
-            )
-            or 0
-        )
-        if remaining_in_cat == 0:
-            ac = (
-                await db.execute(
-                    select(AuctionCategory).where(
-                        AuctionCategory.auction_id == auction_id,
-                        AuctionCategory.category_id == cat_id,
-                        AuctionCategory.round_number == auction.current_round,
-                    )
-                )
-            ).scalar_one_or_none()
-            if ac:
-                ac.status = AuctionCategoryStatus.COMPLETED
+        await _mark_category_completed_if_done(db, auction_id, cat_id, auction.current_round)
 
         player = await db.get(Player, ap.player_id)
         unsold_payload = {

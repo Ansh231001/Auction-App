@@ -167,21 +167,21 @@ async def test_sequential_bidding_simultaneous_race_idempotency_and_duplicate_so
     assert dup_res.status_code == 200
     assert dup_res.json()["bid_id"] == winner_info["bid_id"]
 
-    # Scenario 1: Normal sequential increment for GOAT category (1000 -> 1500)
+    # Scenario 1: Normal sequential increment for GOAT category (1000 -> 1100)
     other_cap = next(c for c in [c1, c2, c3, c4] if c["user"]["assigned_team_id"] != winning_team_id)
-    bid_1500 = await client.post(
+    bid_1100 = await client.post(
         f"/api/auctions/{auction_id}/bids",
         headers=auth_headers(other_cap["access_token"]),
-        json={"team_id": other_cap["user"]["assigned_team_id"], "amount": 1500, "expected_version": next_v, "idempotency_key": "seq-1500"},
+        json={"team_id": other_cap["user"]["assigned_team_id"], "amount": 1100, "expected_version": next_v, "idempotency_key": "seq-1100"},
     )
-    assert bid_1500.status_code == 200
-    assert bid_1500.json()["amount"] == 1500
+    assert bid_1100.status_code == 200
+    assert bid_1100.json()["amount"] == 1100
 
     # Scenario 17: Out-of-order / stale version rejected
     stale_bid = await client.post(
         f"/api/auctions/{auction_id}/bids",
         headers=auth_headers(dup_captain["access_token"]),
-        json={"team_id": winning_team_id, "amount": 2000, "expected_version": v, "idempotency_key": "stale-v"},
+        json={"team_id": winning_team_id, "amount": 1200, "expected_version": v, "idempotency_key": "stale-v"},
     )
     assert stale_bid.status_code == 409
     assert stale_bid.json()["error_code"] == "STALE_VERSION"
@@ -191,7 +191,7 @@ async def test_sequential_bidding_simultaneous_race_idempotency_and_duplicate_so
     assert sold_res.status_code == 200
     sold_snap = sold_res.json()
     bought_team = next(t for t in sold_snap["teams"] if t["id"] == other_cap["user"]["assigned_team_id"])
-    assert bought_team["remaining_purse"] == 8500
+    assert bought_team["remaining_purse"] == 8900
     assert bought_team["purchased_count"] == 1
 
     dup_sold_res = await client.post(f"/api/auctions/{auction_id}/finalize/sold", headers=ah)
@@ -259,7 +259,7 @@ async def test_timer_anti_sniping_expiry_pause_resume_and_server_restart(test_en
     expired_bid = await client.post(
         f"/api/auctions/{auction_id}/bids",
         headers=auth_headers(c2["access_token"]),
-        json={"team_id": c2["user"]["assigned_team_id"], "amount": 1500, "idempotency_key": "exp-1500"},
+        json={"team_id": c2["user"]["assigned_team_id"], "amount": 1100, "idempotency_key": "exp-1100"},
     )
     assert expired_bid.status_code == 409
     assert expired_bid.json()["error_code"] in ("BIDDING_EXPIRED", "BIDDING_NOT_ACTIVE")
@@ -284,10 +284,12 @@ async def test_purse_reserve_squad_capacity_unsold_reauction_and_invariants(test
     admin = await login(client, "admin", "admin123")
     c1 = await login(client, "captain1", "captain123")
     c2 = await login(client, "captain2", "captain123")
+    c3 = await login(client, "captain3", "captain123")
+    c4 = await login(client, "captain4", "captain123")
     ah = auth_headers(admin["access_token"])
 
     # Configure max_squad_size = 3, initial_purse = 4000, base_price = 1000, min_increment = 100 for fast reserve/cap test
-    # (Players in GOAT category have base_price = 1000 and increment = 500)
+    # (Players in GOAT category have base_price = 1000 and increment = 100)
     cfg = await client.patch(
         f"/api/auctions/{auction_id}/config",
         headers=ah,
@@ -299,76 +301,106 @@ async def test_purse_reserve_squad_capacity_unsold_reauction_and_invariants(test
     snap = (await client.get(f"/api/auctions/{auction_id}/snapshot")).json()
     await client.post(f"/api/auctions/{auction_id}/categories/{snap['categories'][0]['id']}/activate", headers=ah)
 
-    # Player 1: Team 1 buys for 2000 (4000 - 2000 = 2000 left, 2 slots remaining -> reserve after next buy = 1000 -> max allowed bid = 1000)
+    # GOAT 1: Team 1 buys for 2000 (4000 - 2000 = 2000 left, 2 slots remaining -> reserve after next buy = 1000 -> max allowed bid = 1000)
     await client.post(f"/api/auctions/{auction_id}/players/next", headers=ah)
     await client.post(f"/api/auctions/{auction_id}/bidding/start", headers=ah)
-    await client.post(
-        f"/api/auctions/{auction_id}/bids",
-        headers=auth_headers(c1["access_token"]),
-        json={"team_id": c1["user"]["assigned_team_id"], "amount": 1000, "idempotency_key": "p1-1000"},
-    )
-    await client.post(
-        f"/api/auctions/{auction_id}/bids",
-        headers=auth_headers(c2["access_token"]),
-        json={"team_id": c2["user"]["assigned_team_id"], "amount": 1500, "idempotency_key": "p1-1500"},
-    )
-    await client.post(
-        f"/api/auctions/{auction_id}/bids",
-        headers=auth_headers(c1["access_token"]),
-        json={"team_id": c1["user"]["assigned_team_id"], "amount": 2000, "idempotency_key": "p1-2000"},
-    )
+    bidders = [c1, c2]
+    for step, amt in enumerate(range(1000, 2001, 100)):
+        bidder = bidders[step % 2]
+        r = await client.post(
+            f"/api/auctions/{auction_id}/bids",
+            headers=auth_headers(bidder["access_token"]),
+            json={"team_id": bidder["user"]["assigned_team_id"], "amount": amt, "idempotency_key": f"p1-{amt}"},
+        )
+        assert r.status_code == 200
     await client.post(f"/api/auctions/{auction_id}/finalize/sold", headers=ah)
 
-    # Player 2: Team 2 bids 1000, Team 1 tries 1500 -> MUST BE REJECTED by minimum squad reserve!
+    # GOAT 2: Team 1 already has a GOAT so cannot bid in GOAT; Team 2 buys at 1000
     await client.post(f"/api/auctions/{auction_id}/players/next", headers=ah)
     await client.post(f"/api/auctions/{auction_id}/bidding/start", headers=ah)
+    goat_abstain = await client.post(
+        f"/api/auctions/{auction_id}/bids",
+        headers=auth_headers(c1["access_token"]),
+        json={"team_id": c1["user"]["assigned_team_id"], "amount": 1000, "idempotency_key": "p2-abstain"},
+    )
+    assert goat_abstain.status_code == 409
+    assert goat_abstain.json()["error_code"] == "GOAT_ALREADY_ACQUIRED"
     await client.post(
         f"/api/auctions/{auction_id}/bids",
         headers=auth_headers(c2["access_token"]),
         json={"team_id": c2["user"]["assigned_team_id"], "amount": 1000, "idempotency_key": "p2-1000"},
     )
+    await client.post(f"/api/auctions/{auction_id}/finalize/sold", headers=ah)
+
+    # GOAT 3 & 4: Team 3 and Team 4 each buy 1 GOAT at 1000 (note max_allowed=2000 < 3000 so GOAT 4 is not auto-assigned at 3000)
+    for idx, cap in ((3, c3), (4, c4)):
+        act = await client.post(f"/api/auctions/{auction_id}/players/next", headers=ah)
+        assert act.status_code == 200
+        await client.post(f"/api/auctions/{auction_id}/bidding/start", headers=ah)
+        r = await client.post(
+            f"/api/auctions/{auction_id}/bids",
+            headers=auth_headers(cap["access_token"]),
+            json={"team_id": cap["user"]["assigned_team_id"], "amount": 1000, "idempotency_key": f"p{idx}-1000"},
+        )
+        assert r.status_code == 200
+        await client.post(f"/api/auctions/{auction_id}/finalize/sold", headers=ah)
+
+    # Switch to Players category (base price 200, increment 100): Team 1 CAN bid here!
+    await client.post(f"/api/auctions/{auction_id}/categories/{snap['categories'][1]['id']}/activate", headers=ah)
+
+    # Players 1: Bid up to 1000 (Team 2), Team 1 tries 1100 -> MUST BE REJECTED by minimum squad reserve!
+    await client.post(f"/api/auctions/{auction_id}/players/next", headers=ah)
+    await client.post(f"/api/auctions/{auction_id}/bidding/start", headers=ah)
+    p5_bidders = [c2, c3]
+    for step, amt in enumerate(range(200, 1001, 100)):
+        bidder = p5_bidders[step % 2]
+        r = await client.post(
+            f"/api/auctions/{auction_id}/bids",
+            headers=auth_headers(bidder["access_token"]),
+            json={"team_id": bidder["user"]["assigned_team_id"], "amount": amt, "idempotency_key": f"p5-{amt}"},
+        )
+        assert r.status_code == 200
     reserve_reject = await client.post(
         f"/api/auctions/{auction_id}/bids",
         headers=auth_headers(c1["access_token"]),
-        json={"team_id": c1["user"]["assigned_team_id"], "amount": 1500, "idempotency_key": "p2-1500-res"},
+        json={"team_id": c1["user"]["assigned_team_id"], "amount": 1100, "idempotency_key": "p5-1100-res"},
     )
     assert reserve_reject.status_code == 409
     assert reserve_reject.json()["error_code"] == "MIN_SQUAD_RESERVE"
     await client.post(f"/api/auctions/{auction_id}/finalize/sold", headers=ah)
 
-    # Player 3 & 4: Team 1 buys 2 more at 1000 each (reaches squad size 3/3)
-    for idx in (3, 4):
+    # Players 2 & 3: Team 1 buys 2 Players at 200 each (reaches squad size 3/3)
+    for idx in (6, 7):
         await client.post(f"/api/auctions/{auction_id}/players/next", headers=ah)
         await client.post(f"/api/auctions/{auction_id}/bidding/start", headers=ah)
         r = await client.post(
             f"/api/auctions/{auction_id}/bids",
             headers=auth_headers(c1["access_token"]),
-            json={"team_id": c1["user"]["assigned_team_id"], "amount": 1000, "idempotency_key": f"p{idx}-1000"},
+            json={"team_id": c1["user"]["assigned_team_id"], "amount": 200, "idempotency_key": f"p{idx}-200"},
         )
         assert r.status_code == 200
         await client.post(f"/api/auctions/{auction_id}/finalize/sold", headers=ah)
 
-    # Switch to Players category (base price 200, increment 100) and verify 100 increment + SQUAD_FULL
-    await client.post(f"/api/auctions/{auction_id}/categories/{snap['categories'][1]['id']}/activate", headers=ah)
+    # Players 4: Verify SQUAD_FULL for Team 1 and 100 increment for Team 2
     await client.post(f"/api/auctions/{auction_id}/players/next", headers=ah)
     await client.post(f"/api/auctions/{auction_id}/bidding/start", headers=ah)
     cap_reject = await client.post(
         f"/api/auctions/{auction_id}/bids",
         headers=auth_headers(c1["access_token"]),
-        json={"team_id": c1["user"]["assigned_team_id"], "amount": 200, "idempotency_key": "p5-cap"},
+        json={"team_id": c1["user"]["assigned_team_id"], "amount": 200, "idempotency_key": "p8-cap"},
     )
     assert cap_reject.status_code == 409
     assert cap_reject.json()["error_code"] == "SQUAD_FULL"
-    p5_b1 = await client.post(
+    p8_b1 = await client.post(
         f"/api/auctions/{auction_id}/bids",
         headers=auth_headers(c2["access_token"]),
-        json={"team_id": c2["user"]["assigned_team_id"], "amount": 200, "idempotency_key": "p5-200"},
+        json={"team_id": c2["user"]["assigned_team_id"], "amount": 200, "idempotency_key": "p8-200"},
     )
-    assert p5_b1.status_code == 200
-    assert p5_b1.json()["snapshot"]["next_required_bid"] == 300
+    assert p8_b1.status_code == 200
+    assert p8_b1.json()["snapshot"]["next_required_bid"] == 300
     await client.post(f"/api/auctions/{auction_id}/finalize/sold", headers=ah)
 
-    # Activate Player 6 with no bids and mark UNSOLD -> then run Re-Auction Round 2!
+    # Activate next Player with no bids and mark UNSOLD -> then run Re-Auction Round 2!
     await client.post(f"/api/auctions/{auction_id}/players/next", headers=ah)
     await client.post(f"/api/auctions/{auction_id}/bidding/start", headers=ah)
     unsold_res = await client.post(f"/api/auctions/{auction_id}/finalize/unsold", headers=ah, json={})
@@ -396,3 +428,106 @@ async def test_purse_reserve_squad_capacity_unsold_reauction_and_invariants(test
         for t in r2_snap["teams"]:
             assert t["remaining_purse"] >= 0
             assert t["purchased_count"] <= t["max_squad_size"]
+
+
+@pytest.mark.asyncio
+async def test_goat_rules_100_increment_abstain_and_fourth_goat_auto_assign(test_env):
+    client = test_env["client"]
+    auction_id = test_env["auction_id"]
+    admin = await login(client, "admin", "admin123")
+    c1 = await login(client, "captain1", "captain123")
+    c2 = await login(client, "captain2", "captain123")
+    c3 = await login(client, "captain3", "captain123")
+    c4 = await login(client, "captain4", "captain123")
+    ah = auth_headers(admin["access_token"])
+
+    await client.post(f"/api/auctions/{auction_id}/start", headers=ah)
+    snap = (await client.get(f"/api/auctions/{auction_id}/snapshot")).json()
+    goat_cat, players_cat = snap["categories"][0], snap["categories"][1]
+    await client.post(f"/api/auctions/{auction_id}/categories/{goat_cat['id']}/activate", headers=ah)
+
+    # GOAT #1: 100 increment only (1000 -> 1100 -> 1200), sold to c1
+    await client.post(f"/api/auctions/{auction_id}/players/next", headers=ah)
+    await client.post(f"/api/auctions/{auction_id}/bidding/start", headers=ah)
+    r1 = await client.post(
+        f"/api/auctions/{auction_id}/bids",
+        headers=auth_headers(c1["access_token"]),
+        json={"team_id": c1["user"]["assigned_team_id"], "amount": 1000, "idempotency_key": "g1-1000"},
+    )
+    assert r1.status_code == 200
+    assert r1.json()["snapshot"]["next_required_bid"] == 1100
+    r2 = await client.post(
+        f"/api/auctions/{auction_id}/bids",
+        headers=auth_headers(c2["access_token"]),
+        json={"team_id": c2["user"]["assigned_team_id"], "amount": 1100, "idempotency_key": "g1-1100"},
+    )
+    assert r2.status_code == 200
+    assert r2.json()["snapshot"]["next_required_bid"] == 1200
+    r3 = await client.post(
+        f"/api/auctions/{auction_id}/bids",
+        headers=auth_headers(c1["access_token"]),
+        json={"team_id": c1["user"]["assigned_team_id"], "amount": 1200, "idempotency_key": "g1-1200"},
+    )
+    assert r3.status_code == 200
+    await client.post(f"/api/auctions/{auction_id}/finalize/sold", headers=ah)
+
+    # GOAT #2: c1 is abstained from GOAT bidding, c2 wins for 1000
+    await client.post(f"/api/auctions/{auction_id}/players/next", headers=ah)
+    await client.post(f"/api/auctions/{auction_id}/bidding/start", headers=ah)
+    abstain_c1 = await client.post(
+        f"/api/auctions/{auction_id}/bids",
+        headers=auth_headers(c1["access_token"]),
+        json={"team_id": c1["user"]["assigned_team_id"], "amount": 1000, "idempotency_key": "g2-c1-abstain"},
+    )
+    assert abstain_c1.status_code == 409
+    assert abstain_c1.json()["error_code"] == "GOAT_ALREADY_ACQUIRED"
+    g2_win = await client.post(
+        f"/api/auctions/{auction_id}/bids",
+        headers=auth_headers(c2["access_token"]),
+        json={"team_id": c2["user"]["assigned_team_id"], "amount": 1000, "idempotency_key": "g2-1000"},
+    )
+    assert g2_win.status_code == 200
+    await client.post(f"/api/auctions/{auction_id}/finalize/sold", headers=ah)
+
+    # GOAT #3: c2 is also abstained, c3 wins for 1000
+    await client.post(f"/api/auctions/{auction_id}/players/next", headers=ah)
+    await client.post(f"/api/auctions/{auction_id}/bidding/start", headers=ah)
+    abstain_c2 = await client.post(
+        f"/api/auctions/{auction_id}/bids",
+        headers=auth_headers(c2["access_token"]),
+        json={"team_id": c2["user"]["assigned_team_id"], "amount": 1000, "idempotency_key": "g3-c2-abstain"},
+    )
+    assert abstain_c2.status_code == 409
+    assert abstain_c2.json()["error_code"] == "GOAT_ALREADY_ACQUIRED"
+    g3_win = await client.post(
+        f"/api/auctions/{auction_id}/bids",
+        headers=auth_headers(c3["access_token"]),
+        json={"team_id": c3["user"]["assigned_team_id"], "amount": 1000, "idempotency_key": "g3-1000"},
+    )
+    assert g3_win.status_code == 200
+    await client.post(f"/api/auctions/{auction_id}/finalize/sold", headers=ah)
+
+    # GOAT #4: automatically assigned to c4 (the only team without a GOAT) for 3000 pts
+    fourth_res = await client.post(f"/api/auctions/{auction_id}/players/next", headers=ah)
+    assert fourth_res.status_code == 200
+    fourth_snap = fourth_res.json()
+    assert fourth_snap["current_player"] is None
+    assert fourth_snap["auction"]["current_auction_player_id"] is None
+    assert fourth_snap["categories"][0]["status"] == "COMPLETED"
+
+    c4_team = next(t for t in fourth_snap["teams"] if t["id"] == c4["user"]["assigned_team_id"])
+    assert c4_team["remaining_purse"] == 7000
+    assert c4_team["purchased_count"] == 1
+    assert c4_team["category_counts"]["GOAT"] == 1
+    assert c4_team["squad"][0]["purchase_price"] == 3000
+
+    # Captain who already has a GOAT CAN bid in the normal Players category
+    await client.post(f"/api/auctions/{auction_id}/categories/{players_cat['id']}/activate", headers=ah)
+    await client.post(f"/api/auctions/{auction_id}/players/next", headers=ah)
+    await client.post(f"/api/auctions/{auction_id}/bidding/start", headers=ah)
+    normal_bid = await client.post(
+        f"/api/auctions/{auction_id}/bids",
+        headers=auth_headers(c1["access_token"]),
+        json={"team_id": c1["user"]["assigned_team_id"], "amount": 200, "idempotency_key": "norm-200"},
+    )
+    assert normal_bid.status_code == 200

@@ -51,6 +51,14 @@ async def test_full_28_player_mock_auction_and_db_failure_health(test_env, monke
         for p_idx in range(cat["player_count"]):
             act = await client.post(f"/api/auctions/{auction_id}/players/next", headers=ah)
             assert act.status_code == 200
+            act_snap = act.json()
+            if act_snap["current_player"] is None:
+                # 4th GOAT is auto-assigned to the remaining team without a GOAT for 3000 pts
+                assert cat["name"] == "GOAT"
+                assert p_idx == 3
+                sold_total += 1
+                continue
+
             await client.post(f"/api/auctions/{auction_id}/bidding/start", headers=ah)
 
             snap = (await client.get(f"/api/auctions/{auction_id}/snapshot")).json()
@@ -66,6 +74,8 @@ async def test_full_28_player_mock_auction_and_db_failure_health(test_env, monke
                 c = captains[(cap_idx + offset) % 4]
                 tid = c["user"]["assigned_team_id"]
                 team_state = next(t for t in snap["teams"] if t["id"] == tid)
+                if cat["name"] == "GOAT" and team_state["category_counts"].get("GOAT", 0) >= 1:
+                    continue
                 if team_state["available_slots"] > 0 and team_state["max_allowed_bid"] >= base_bid:
                     bid_r = await client.post(
                         f"/api/auctions/{auction_id}/bids",
@@ -91,7 +101,7 @@ async def test_full_28_player_mock_auction_and_db_failure_health(test_env, monke
                 assert fin.status_code == 200
                 unsold_total += 1
 
-    # 4 teams * 7 max_squad_size = 28 sold (4 GOAT at 1000 + 24 Players at 200 = 8800 total)
+    # 4 teams * 7 max_squad_size = 28 sold (3 GOAT at 1000 + 1 auto-assigned GOAT at 3000 + 24 Players at 200 = 10800 total)
     assert sold_total == 28
     assert unsold_total == 0
 
@@ -100,16 +110,18 @@ async def test_full_28_player_mock_auction_and_db_failure_health(test_env, monke
     final_snap = comp.json()
     assert final_snap["auction"]["status"] == "COMPLETED"
 
+    purses = sorted(t["remaining_purse"] for t in final_snap["teams"])
+    assert purses == [5800, 7800, 7800, 7800]
     for t in final_snap["teams"]:
         assert t["purchased_count"] == 7
-        assert t["remaining_purse"] == 7800  # 10000 - (1000 + 6*200)
         assert t["available_slots"] == 0
+        assert t["category_counts"]["GOAT"] == 1
 
     analytics = (await client.get(f"/api/auctions/{auction_id}/analytics")).json()
     assert analytics["total_players"] == 28
     assert analytics["sold_count"] == 28
     assert analytics["unsold_count"] == 0
-    assert analytics["total_points_spent"] == 8800
+    assert analytics["total_points_spent"] == 10800
 
     async with factory() as db:
         allocs = (
