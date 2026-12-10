@@ -1,6 +1,6 @@
 # SDCC Real-Time Cricket Player Auction Platform
 
-A production-ready, server-authoritative real-time cricket player auction web application featuring 4 teams (`Team Kanav`, `Team Gorish`, `Team Avish`, `Team Chirag`), 28 auctioned players across `GOAT` (1,000 pts base) and `Players` (200 pts base) plus 4 pre-assigned team captains (32 total players, 8 per squad), 10,000-pt purses, 100-pt increments, randomized persisted player sequences, 15-second anti-sniping countdown timers, minimum squad reserve protection, read-only public spectator mode, Big-Screen TV mode, and CSV/PDF reporting.
+A production-ready, server-authoritative real-time cricket player auction web application featuring 4 teams (`Team 1`, `Team 2`, `Team 3`, `Team 4`), 28 auctioned players across `GOAT` (1,000 pts base) and `Players` (200 pts base) plus 4 pre-assigned team captains (32 total players, 8 per squad), 10,000-pt purses, 100-pt increments, randomized persisted player sequences, 15-second anti-sniping countdown timers, minimum squad reserve protection, read-only public spectator mode, Big-Screen TV mode, and CSV/PDF reporting.
 
 ---
 
@@ -43,10 +43,10 @@ Open `http://localhost:3000`.
 | Role | Username | Password |
 |---|---|---|
 | Auctioneer / Admin | `admin` | `admin123` |
-| Captain 1 (Team Kanav — Kanav Bajaj) | `captain1` | `captain123` |
-| Captain 2 (Team Gorish — Gorish Mediratta) | `captain2` | `captain123` |
-| Captain 3 (Team Avish — Avish Khera) | `captain3` | `captain123` |
-| Captain 4 (Team Chirag — Chirag Verma) | `captain4` | `captain123` |
+| Captain 1 (Team 1) | `captain1` | `captain123` |
+| Captain 2 (Team 2) | `captain2` | `captain123` |
+| Captain 3 (Team 3) | `captain3` | `captain123` |
+| Captain 4 (Team 4) | `captain4` | `captain123` |
 | Spectator (Public Read-Only) | *(No login required via public link)* | — |
 
 ---
@@ -86,7 +86,7 @@ Other hosting modes:
 
 ### 2. Port Existing Local Database (`local_auction.db`) & Uploads to Docker
 
-On a fresh start, Docker PostgreSQL is automatically migrated and seeded with the 4 teams (`Team Kanav`, `Team Gorish`, `Team Avish`, `Team Chirag`), 4 pre-assigned captains, `GOAT` (4 players @ 1,000 pts) + `Players` (24 players @ 200 pts), and 10,000-pt purses.
+On a fresh start, Docker PostgreSQL is automatically migrated and seeded with the 4 teams (`Team 1`, `Team 2`, `Team 3`, `Team 4`), 4 pre-assigned captains, `GOAT` (4 players @ 1,000 pts) + `Players` (24 players @ 200 pts), and 10,000-pt purses.
 
 If you already created or edited players, teams, auctions, or uploaded photos/logos locally in `backend/local_auction.db`, port them into Docker PostgreSQL with:
 
