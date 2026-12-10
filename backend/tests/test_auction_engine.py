@@ -531,3 +531,28 @@ async def test_goat_rules_100_increment_abstain_and_fourth_goat_auto_assign(test
         json={"team_id": c1["user"]["assigned_team_id"], "amount": 200, "idempotency_key": "norm-200"},
     )
     assert normal_bid.status_code == 200
+    await client.post(f"/api/auctions/{auction_id}/finalize/sold", headers=ah)
+
+    # Have c1 buy 5 more Players (total = 1 GOAT + 6 Players = 7 purchased + 1 captain = 8 players total)
+    for idx in range(5):
+        await client.post(f"/api/auctions/{auction_id}/players/next", headers=ah)
+        await client.post(f"/api/auctions/{auction_id}/bidding/start", headers=ah)
+        b_res = await client.post(
+            f"/api/auctions/{auction_id}/bids",
+            headers=auth_headers(c1["access_token"]),
+            json={"team_id": c1["user"]["assigned_team_id"], "amount": 200, "idempotency_key": f"c1-fill-{idx}"},
+        )
+        assert b_res.status_code == 200
+        await client.post(f"/api/auctions/{auction_id}/finalize/sold", headers=ah)
+
+    # Now c1 has completed its 8 players (7 bought + 1 captain) and cannot bid further
+    await client.post(f"/api/auctions/{auction_id}/players/next", headers=ah)
+    await client.post(f"/api/auctions/{auction_id}/bidding/start", headers=ah)
+    full_reject = await client.post(
+        f"/api/auctions/{auction_id}/bids",
+        headers=auth_headers(c1["access_token"]),
+        json={"team_id": c1["user"]["assigned_team_id"], "amount": 200, "idempotency_key": "c1-over-8"},
+    )
+    assert full_reject.status_code == 409
+    assert full_reject.json()["error_code"] == "SQUAD_FULL"
+    assert "8 players" in full_reject.json()["detail"]

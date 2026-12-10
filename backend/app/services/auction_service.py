@@ -1515,47 +1515,56 @@ async def place_bid(
                     rejection_code = "ALREADY_OWNED"
                     rejection_reason = "Team already owns this player"
                 else:
-                    goat_blocked = False
-                    if player_cat and _is_goat_category(player_cat.name):
+                    purchased_count = (
+                        await db.scalar(
+                            select(func.count(PlayerAllocation.id)).where(
+                                PlayerAllocation.auction_id == auction_id,
+                                PlayerAllocation.team_id == team.id,
+                                PlayerAllocation.is_active == True,  # noqa: E712
+                            )
+                        )
+                        or 0
+                    )
+                    if purchased_count >= team.max_squad_size:
+                        has_captain = (
+                            await db.scalar(
+                                select(func.count(TeamMember.id)).where(
+                                    TeamMember.team_id == team.id,
+                                    TeamMember.role_in_team == "CAPTAIN",
+                                )
+                            )
+                            or 0
+                        ) > 0
+                        total_cap = team.max_squad_size + (1 if has_captain else 0)
+                        rejection_code = "SQUAD_FULL"
+                        rejection_reason = (
+                            f"Team has already completed its {total_cap} players (maximum squad size reached)"
+                        )
+                    elif player_cat and _is_goat_category(player_cat.name):
                         goat_cat_ids = await _get_goat_category_ids(db, auction_id)
                         teams_with_goat = await _get_teams_with_goat(db, auction_id, goat_cat_ids)
                         if team.id in teams_with_goat:
-                            goat_blocked = True
                             rejection_code = "GOAT_ALREADY_ACQUIRED"
                             rejection_reason = (
                                 "Team already has a GOAT player and is abstained from bidding in the GOAT category"
                             )
-                    if not goat_blocked:
-                        purchased_count = (
-                            await db.scalar(
-                                select(func.count(PlayerAllocation.id)).where(
-                                    PlayerAllocation.auction_id == auction_id,
-                                    PlayerAllocation.team_id == team.id,
-                                    PlayerAllocation.is_active == True,  # noqa: E712
-                                )
-                            )
-                            or 0
+                    if not rejection_code:
+                        reserve_req, max_allowed = compute_reserve_and_max_bid(
+                            team.remaining_purse,
+                            purchased_count,
+                            team.max_squad_size,
+                            auction.base_price,
+                            auction.min_squad_reserve_enabled,
                         )
-                        if purchased_count >= team.max_squad_size:
-                            rejection_code = "SQUAD_FULL"
-                            rejection_reason = f"Team has reached maximum squad size ({team.max_squad_size})"
-                        else:
-                            reserve_req, max_allowed = compute_reserve_and_max_bid(
-                                team.remaining_purse,
-                                purchased_count,
-                                team.max_squad_size,
-                                auction.base_price,
-                                auction.min_squad_reserve_enabled,
+                        if required_amount > team.remaining_purse:
+                            rejection_code = "INSUFFICIENT_PURSE"
+                            rejection_reason = f"Insufficient purse ({team.remaining_purse} remaining, need {required_amount})"
+                        elif required_amount > max_allowed:
+                            rejection_code = "MIN_SQUAD_RESERVE"
+                            rejection_reason = (
+                                f"Bid violates minimum squad reserve (must retain {reserve_req} for remaining slots; "
+                                f"max allowed bid is {max_allowed})"
                             )
-                            if required_amount > team.remaining_purse:
-                                rejection_code = "INSUFFICIENT_PURSE"
-                                rejection_reason = f"Insufficient purse ({team.remaining_purse} remaining, need {required_amount})"
-                            elif required_amount > max_allowed:
-                                rejection_code = "MIN_SQUAD_RESERVE"
-                                rejection_reason = (
-                                    f"Bid violates minimum squad reserve (must retain {reserve_req} for remaining slots; "
-                                    f"max allowed bid is {max_allowed})"
-                                )
 
         if rejection_code:
             if ap:

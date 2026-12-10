@@ -161,8 +161,9 @@ export default function LiveAuctionRoomPage() {
         reason: "Your team already has a GOAT player and is abstained from bidding in the GOAT category",
       };
     }
+    const totalSquadMax = myTeam.max_squad_size + (myTeam.captain_name ? 1 : 0);
     if (myTeam.available_slots <= 0)
-      return { eligible: false, reason: `Squad capacity reached (${myTeam.max_squad_size}/${myTeam.max_squad_size})` };
+      return { eligible: false, reason: `Squad capacity reached (${totalSquadMax}/${totalSquadMax} players)` };
     const reqBid = next_required_bid ?? current_player.base_price;
     if (reqBid > myTeam.remaining_purse)
       return { eligible: false, reason: `Insufficient purse (${myTeam.remaining_purse} pts remaining)` };
