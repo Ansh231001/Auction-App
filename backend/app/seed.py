@@ -24,7 +24,7 @@ from app.models import (
 from app.security import hash_password
 
 DEFAULT_PLAYERS: List[Tuple[str, str, int, str, str, str, Dict[str, str]]] = [
-    # GOAT Category (4 players, start price 1000)
+    # GOAT Category (4 players, start price 3000)
     ("GOAT", "Vansh Arora", 3000, "Right-hand Bat", "Right-arm Medium", "Marquee GOAT category player.", {"tier": "GOAT"}),
     ("GOAT", "Puneet Ahluwalia", 3000, "Right-hand Bat", "Right-arm Offbreak", "Marquee GOAT category player.", {"tier": "GOAT"}),
     ("GOAT", "Jatin Soni", 3000, "Right-hand Bat", "Right-arm Fast", "Marquee GOAT category player.", {"tier": "GOAT"}),
