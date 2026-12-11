@@ -25,35 +25,35 @@ from app.security import hash_password
 
 DEFAULT_PLAYERS: List[Tuple[str, str, int, str, str, str, Dict[str, str]]] = [
     # GOAT Category (4 players, start price 1000)
-    ("GOAT", "Vansh Arora", 1000, "Right-hand Bat", "Right-arm Medium", "Marquee GOAT category player.", {"tier": "GOAT"}),
-    ("GOAT", "Puneet Ahluwalia", 1000, "Right-hand Bat", "Right-arm Offbreak", "Marquee GOAT category player.", {"tier": "GOAT"}),
-    ("GOAT", "Jatin Soni", 1000, "Right-hand Bat", "Right-arm Fast", "Marquee GOAT category player.", {"tier": "GOAT"}),
-    ("GOAT", "Rahul Gupta", 1000, "Right-hand Bat", "Right-arm Offbreak", "Marquee GOAT category player.", {"tier": "GOAT"}),
-    # General Players Category (24 players, start price 200)
-    ("Players", "Sunny Baweja", 200, "Right-hand Bat", "Right-arm Medium", "Auction pool player.", {}),
-    ("Players", "Ansh Jhanji", 200, "Right-hand Bat", "Right-arm Fast", "Auction pool player.", {}),
-    ("Players", "Gopal Krishan", 200, "Right-hand Bat", "Right-arm Medium", "Auction pool player.", {}),
-    ("Players", "Rohit Jain", 200, "Right-hand Bat", "Right-arm Medium", "Auction pool player.", {}),
-    ("Players", "Bhavik Jain", 200, "Right-hand Bat", "", "Auction pool player.", {}),
-    ("Players", "Ansh Gupta", 200, "Right-hand Bat", "Right-arm Fast", "Auction pool player.", {}),
-    ("Players", "Manveer Singh Oberoi", 200, "Right-hand Bat", "Right-arm Medium", "Auction pool player.", {}),
-    ("Players", "Abhishek", 200, "Right-hand Bat", "", "Auction pool player.", {}),
-    ("Players", "Honey Chawla", 200, "Right-hand Bat", "", "Auction pool player.", {}),
-    ("Players", "Anurag Bajaj", 200, "Right-hand Bat", "Right-arm Offbreak", "Auction pool player.", {}),
-    ("Players", "Rehan", 200, "Right-hand Bat", "Right-arm Medium", "Auction pool player.", {}),
-    ("Players", "Manik Gupta", 200, "Right-hand Bat", "Left-arm Medium", "Auction pool player.", {}),
-    ("Players", "Ritish Jain", 200, "Right-hand Bat", "Right-arm Fast", "Auction pool player.", {}),
-    ("Players", "Chirag Mediratta", 200, "Right-hand Bat", "Right-arm Offbreak", "Auction pool player.", {}),
-    ("Players", "Vishrut Jain", 200, "Right-hand Bat", "Right-arm Medium", "Auction pool player.", {}),
-    ("Players", "Kunal Jain", 200, "Right-hand Bat", "Right-arm Medium", "Auction pool player.", {}),
-    ("Players", "Avdhesh Mahto", 200, "Right-hand Bat", "Right-arm Medium", "Auction pool player.", {}),
-    ("Players", "Avinaash", 200, "Right-hand Bat", "Right-arm Medium", "Auction pool player.", {}),
-    ("Players", "Maheshwar Gupta", 200, "Right-hand Bat", "Right-arm Offbreak", "Auction pool player.", {}),
-    ("Players", "Tarun Baweja", 200, "Right-hand Bat", "Right-arm Medium", "Auction pool player.", {}),
-    ("Players", "Gaurav Gupta", 200, "Right-hand Bat", "Left-arm Spin", "Auction pool player.", {}),
-    ("Players", "Archit Jain", 200, "Right-hand Bat", "Right-arm Medium", "Auction pool player.", {}),
-    ("Players", "Chaitanya", 200, "Right-hand Bat", "Right-arm Fast", "Auction pool player.", {}),
-    ("Players", "Akshat Gandhi", 200, "Right-hand Bat", "Right-arm Fast", "Auction pool player.", {}),
+    ("GOAT", "Vansh Arora", 3000, "Right-hand Bat", "Right-arm Medium", "Marquee GOAT category player.", {"tier": "GOAT"}),
+    ("GOAT", "Puneet Ahluwalia", 3000, "Right-hand Bat", "Right-arm Offbreak", "Marquee GOAT category player.", {"tier": "GOAT"}),
+    ("GOAT", "Jatin Soni", 3000, "Right-hand Bat", "Right-arm Fast", "Marquee GOAT category player.", {"tier": "GOAT"}),
+    ("GOAT", "Rahul Gupta", 3000, "Right-hand Bat", "Right-arm Offbreak", "Marquee GOAT category player.", {"tier": "GOAT"}),
+    # General Players Category (24 players, start price 300)
+    ("Players", "Sunny Baweja", 300, "Right-hand Bat", "Right-arm Medium", "Auction pool player.", {}),
+    ("Players", "Ansh Jhanji", 300, "Right-hand Bat", "Right-arm Fast", "Auction pool player.", {}),
+    ("Players", "Gopal Krishan", 300, "Right-hand Bat", "Right-arm Medium", "Auction pool player.", {}),
+    ("Players", "Rohit Jain", 300, "Right-hand Bat", "Right-arm Medium", "Auction pool player.", {}),
+    ("Players", "Bhavik Jain", 300, "Right-hand Bat", "", "Auction pool player.", {}),
+    ("Players", "Ansh Gupta", 300, "Right-hand Bat", "Right-arm Fast", "Auction pool player.", {}),
+    ("Players", "Manveer Singh Oberoi", 300, "Right-hand Bat", "Right-arm Medium", "Auction pool player.", {}),
+    ("Players", "Abhishek", 300, "Right-hand Bat", "", "Auction pool player.", {}),
+    ("Players", "Honey Chawla", 300, "Right-hand Bat", "", "Auction pool player.", {}),
+    ("Players", "Anurag Bajaj", 300, "Right-hand Bat", "Right-arm Offbreak", "Auction pool player.", {}),
+    ("Players", "Rehan", 300, "Right-hand Bat", "Right-arm Medium", "Auction pool player.", {}),
+    ("Players", "Manik Gupta", 300, "Right-hand Bat", "Left-arm Medium", "Auction pool player.", {}),
+    ("Players", "Ritish Jain", 300, "Right-hand Bat", "Right-arm Fast", "Auction pool player.", {}),
+    ("Players", "Chirag Mediratta", 300, "Right-hand Bat", "Right-arm Offbreak", "Auction pool player.", {}),
+    ("Players", "Vishrut Jain", 300, "Right-hand Bat", "Right-arm Medium", "Auction pool player.", {}),
+    ("Players", "Kunal Jain", 300, "Right-hand Bat", "Right-arm Medium", "Auction pool player.", {}),
+    ("Players", "Avdhesh Mahto", 300, "Right-hand Bat", "Right-arm Medium", "Auction pool player.", {}),
+    ("Players", "Avinaash", 300, "Right-hand Bat", "Right-arm Medium", "Auction pool player.", {}),
+    ("Players", "Maheshwar Gupta", 300, "Right-hand Bat", "Right-arm Offbreak", "Auction pool player.", {}),
+    ("Players", "Tarun Baweja", 300, "Right-hand Bat", "Right-arm Medium", "Auction pool player.", {}),
+    ("Players", "Gaurav Gupta", 300, "Right-hand Bat", "Left-arm Spin", "Auction pool player.", {}),
+    ("Players", "Archit Jain", 300, "Right-hand Bat", "Right-arm Medium", "Auction pool player.", {}),
+    ("Players", "Chaitanya", 300, "Right-hand Bat", "Right-arm Fast", "Auction pool player.", {}),
+    ("Players", "Akshat Gandhi", 300, "Right-hand Bat", "Right-arm Fast", "Auction pool player.", {}),
 ]
 
 
@@ -129,7 +129,7 @@ async def populate_auction_sdcc_defaults(
 
     auction.num_teams = 4
     auction.initial_purse = 10000
-    auction.base_price = 200
+    auction.base_price = 300
     auction.min_increment = 100
     auction.max_squad_size = 7
     auction.min_squad_reserve_enabled = True
@@ -192,7 +192,7 @@ async def seed_default_data(db: AsyncSession) -> str:
         status=AuctionStatus.DRAFT,
         num_teams=4,
         initial_purse=10000,
-        base_price=200,
+        base_price=300,
         min_increment=100,
         max_squad_size=7,  # 7 auctioned players + 1 pre-assigned Captain = 8 total per team
         bidding_duration_sec=15,
